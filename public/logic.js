@@ -99,15 +99,15 @@ export function spending(records) {
 
 export function deadlines(car, now, smart) {
   const out = [];
-  const push = (type, date, note = '') => {
+  const push = (type, date, note = '', cycle = date) => {
     if (!date) return;
     const days = daysBetween(now, date);
-    out.push({ type, title: TYPES[type], date, days, note, status: days < 0 ? 'late' : days <= 30 ? 'soon' : 'ok' });
+    out.push({ type, title: TYPES[type], date, days, note, cycle, status: days < 0 ? 'late' : days <= 30 ? 'soon' : 'ok' });
   };
   push('assicurazione', car.insurance);
   push('bollo', car.tax);
   push('revisione', car.revision);
-  const wear = (type, w) => { const r = wearDue(w, car, now, smart); if (r) push(type, r.date, r.note); };
+  const wear = (type, w) => { const r = wearDue(w, car, now, smart); if (r) push(type, r.date, r.note, w.date); };
   wear('tagliando', { date: car.serviceDate, km: car.serviceKm, everyKm: car.serviceEvery, months: car.serviceMonths || 12 });
   for (const k of Object.keys(PARTS)) if (car.parts?.[k]) wear(k, car.parts[k]);
   const t = tyreDue(car.tyres, now);

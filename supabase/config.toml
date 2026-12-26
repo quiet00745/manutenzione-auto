@@ -1,0 +1,5 @@
+project_id = "manutenzione-auto"
+
+# La funzione e' chiamata dal timer e controlla da sola il segreto.
+[functions.avvisi]
+verify_jwt = false
