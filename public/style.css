@@ -1,0 +1,41 @@
+:root{color-scheme:light dark;--bg:#eef1f4;--card:#fff;--ink:#15212d;--mute:#566573;--line:#d3dae1;--pri:#17324d;--onpri:#fff;--late:#b3261e;--soon:#8a5300;--ok:#1d6b43;--field:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#10171e;--card:#1a242e;--ink:#e8edf2;--mute:#a3b1be;--line:#33414e;--pri:#a9cdf0;--onpri:#10202f;--late:#ff9a91;--soon:#f3bd63;--ok:#7fd3a4;--field:#121b23}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+header,main{max-width:620px;margin:auto;padding:0 16px}
+header{padding-top:calc(16px + env(safe-area-inset-top));display:flex;gap:10px;flex-wrap:wrap}
+h1{font-size:1.6rem;line-height:1.2;margin:18px 0 6px;text-wrap:balance}
+h2{font-size:1.1rem;margin:26px 0 8px}
+p{margin:6px 0}.mute{color:var(--mute);font-size:.92rem}
+button,.btn{font:inherit;font-weight:600;min-height:44px;padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.pri{background:var(--pri);color:var(--onpri);border-color:var(--pri)}
+button.danger{color:var(--late)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #3b82c4;outline-offset:2px}
+/* Targa: e' il modo in cui si sceglie l'auto */
+.plate{display:inline-flex;align-items:stretch;padding:0;overflow:hidden;border:2px solid #1b1b1b;border-radius:6px;background:#fff;color:#111;font-weight:700;letter-spacing:.06em;font-size:1.12rem;opacity:.6}
+.plate[aria-pressed=true]{opacity:1;box-shadow:0 0 0 3px var(--pri)}
+.plate i{width:13px;background:#0b3fa5}.plate span{padding:6px 12px;align-self:center}
+.list{background:var(--card);border:1px solid var(--line);border-radius:12px;list-style:none;margin:12px 0;padding:0}
+.list li{display:flex;gap:12px;align-items:center;padding:13px 14px;border-top:1px solid var(--line)}
+.list li:first-child{border-top:0}.grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.when{font-weight:700}.late{color:var(--late)}.soon{color:var(--soon)}.ok{color:var(--ok)}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}.between{justify-content:space-between;align-items:center}
+.thumb{width:48px;height:48px;padding:0;overflow:hidden;flex:none}.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;max-width:200px;border:0;border-radius:0;min-height:58px;color:var(--mute);border-top:3px solid transparent;background:none}
+nav button[aria-current=page]{color:var(--ink);border-color:var(--pri)}
+dialog{border:0;border-radius:14px;padding:20px;width:min(540px,calc(100% - 24px));max-height:92dvh;overflow:auto;background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#0009}dialog h2{margin-top:0;font-size:1.3rem}
+label{display:block;margin:13px 0;font-weight:600}label small{display:block;font-weight:400;color:var(--mute)}
+input,select,textarea{font:inherit;width:100%;min-height:46px;margin-top:5px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items:end}
+@media(max-width:400px){.two{grid-template-columns:1fr}}
+summary{font-weight:600;padding:12px 0;cursor:pointer}
+.err{color:var(--late);font-weight:600}
+.full{max-width:100%;border-radius:8px;display:block}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#15212d;color:#fff;padding:11px 18px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s;width:max-content;max-width:90%}
+#toast.on{opacity:1}#print{display:none}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+@media print{:root{color-scheme:light}body{background:#fff;color:#000;padding:0}body>*:not(#print){display:none!important}#print{display:block}#print table{width:100%;border-collapse:collapse;font-size:10pt}#print th,#print td{text-align:left;padding:6px;border-bottom:1px solid #999;vertical-align:top}#print tr{break-inside:avoid}}
