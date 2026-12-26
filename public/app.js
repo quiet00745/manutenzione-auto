@@ -1,15 +1,14 @@
 import * as L from './logic.js';
 import * as db from './db.js';
 import * as C from './cloud.js';
+import * as Q from './quotes.js';
+import { clean, JOBS } from './preventivo.js';
+import { esc, num, eur, day, val, opt } from './ui.js';
 const { cloud } = C;
 
 const $ = s => document.querySelector(s);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const num = n => Number(n).toLocaleString('it-IT', { useGrouping: 'always' });
-const eur = n => Number(n || 0).toLocaleString('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
-const day = d => new Date(d + 'T12:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
 const dlg = $('#dlg');
-const S = { cars: [], records: [], premium: false, car: null, tab: 'scadenze' };
+const S = { cars: [], records: [], premium: false, car: null, tab: 'scadenze', quote: null };
 let urls = [];
 
 const current = () => S.cars.find(c => c.id === S.car) || S.cars[0];
@@ -27,6 +26,7 @@ function when(d) {
   const n = Math.abs(d.days), g = n === 1 ? '1 giorno' : `${n} giorni`;
   return d.days < 0 ? `In ritardo di ${g}` : d.days === 0 ? 'Oggi' : d.days === 1 ? 'Domani' : `Tra ${g}`;
 }
+const jobsOf = id => recordsOf(id).filter(r => !r.quote); // interventi, senza i preventivi
 function photoUrl(blob) { const u = URL.createObjectURL(blob); urls.push(u); return u; }
 
 function render() {
@@ -42,7 +42,7 @@ function render() {
       ${cloud.on ? viewAccount(true) : '<p class="mute">Nessuna registrazione. I dati restano su questo dispositivo.</p>'}`;
     return;
   }
-  $('#view').innerHTML = { scadenze: viewDeadlines, storico: viewHistory, auto: viewCar }[S.tab](car);
+  $('#view').innerHTML = { scadenze: viewDeadlines, storico: viewHistory, preventivi: viewQuotes, auto: viewCar }[S.tab](car);
 }
 
 function viewDeadlines(car) {
@@ -64,13 +64,18 @@ function viewDeadlines(car) {
     <div class="row between"><div>${read ? `<b class="num">${num(read.km)} km</b> <span class="mute">letti il ${day(read.date)}${S.premium && km > read.km ? `, oggi circa ${num(km)}` : ''}</span>` : '<span class="mute">Nessuna lettura</span>'}</div><button data-act="km">Aggiorna i km</button></div>`;
 }
 
+function viewQuotes(car) {
+  const all = recordsOf(car.id), one = all.find(r => r.id === S.quote && r.quote);
+  return one ? Q.reportView(one, car, all, L.today(), photoUrl) : Q.listView(all.filter(r => r.quote), car, all, L.today(), photoUrl);
+}
+
 function viewHistory(car) {
-  const rs = recordsOf(car.id), y = L.today().slice(0, 4);
+  const rs = jobsOf(car.id), y = L.today().slice(0, 4);
   const sum = a => a.reduce((t, r) => t + (r.cost || 0), 0);
   return `<h1>${rs.length ? `${eur(sum(rs.filter(r => r.date.startsWith(y))))} spesi nel ${y}` : 'Ancora nessun intervento'}</h1>
     <p class="mute">${rs.length ? `${eur(sum(rs))} in totale, ${rs.length} ${rs.length === 1 ? 'intervento' : 'interventi'}` : 'Registra il primo: data, chilometri, costo e foto della fattura.'}</p>
     <div class="row"><button class="pri" data-act="record">Aggiungi intervento</button>${rs.length ? '<button data-act="export">Esporta per la vendita</button>' : ''}</div>
-    ${rs.length ? `<ul class="list">${rs.map(r => `<li>${r.photo ? `<button class="thumb" data-act="photo" data-id="${esc(r.id)}" aria-label="Apri la foto della fattura"><img src="${photoUrl(r.photo)}" alt=""></button>` : ''}<div class="grow"><b>${L.TYPES[r.type] || 'Altro'}</b><div class="mute">${day(r.date)}${r.km != null ? `, ${num(r.km)} km` : ''}${r.shop ? `, ${esc(r.shop)}` : ''}</div>${r.notes ? `<div>${esc(r.notes)}</div>` : ''}</div><div><div class="num">${r.cost != null ? eur(r.cost) : ''}</div><button class="danger" data-act="delrec" data-id="${esc(r.id)}" aria-label="Elimina intervento del ${day(r.date)}">Elimina</button></div></li>`).join('')}</ul>` : ''}
+    ${rs.length ? `<ul class="list">${rs.map(r => `<li>${Q.thumb(r, photoUrl)}<div class="grow"><b>${L.TYPES[r.type] || 'Altro'}</b><div class="mute">${day(r.date)}${r.km != null ? `, ${num(r.km)} km` : ''}${r.shop ? `, ${esc(r.shop)}` : ''}</div>${r.notes ? `<div>${esc(r.notes)}</div>` : ''}</div><div><div class="num">${r.cost != null ? eur(r.cost) : ''}</div><button class="danger" data-act="delrec" data-id="${esc(r.id)}" aria-label="Elimina intervento del ${day(r.date)}">Elimina</button></div></li>`).join('')}</ul>` : ''}
     ${rs.some(r => r.cost) ? `<h2>Spesa per anno</h2>${L.spending(rs).map((s, i) => `<details ${i ? '' : 'open'}><summary>${s.year}: ${eur(s.total)}</summary><ul class="list">${s.types.map(([t, v]) => `<li><span class="grow">${L.TYPES[t] || 'Altro'}</span><span class="num">${eur(v)}</span></li>`).join('')}</ul></details>`).join('')}` : ''}`;
 }
 
@@ -132,8 +137,6 @@ function modal(html, onSubmit) {
   return f;
 }
 const confirmBox = (title, text, label, run, done) => modal(`<h2>${title}</h2><p>${text}</p>`, { label, run, done });
-const val = (v, x = '') => `value="${esc(v ?? '')}" ${x}`;
-const opt = (o, sel) => Object.entries(o).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v}</option>`).join('');
 const n = v => v === '' || v == null ? null : Number(v);
 
 function carForm(car) {
@@ -184,21 +187,22 @@ function carForm(car) {
   };
 }
 
-function recordForm(car, type = 'tagliando') {
+function recordForm(car, type = 'tagliando', pre = {}) {
   const f = modal(`<h2>Registra intervento</h2>
     <label>Cosa hai fatto<select name="type">${opt(L.TYPES, type)}</select></label>
-    <div class="two"><label>Data<input type="date" name="date" required max="${L.today()}" ${val(L.today())}></label>
-    <label>Costo in euro<input type="number" inputmode="decimal" step="0.01" min="0" max="1000000" name="cost"></label></div>
-    <div class="two"><label>Chilometri<input type="number" inputmode="numeric" min="0" max="2000000" name="km"></label>
-    <label>Officina o ente<input name="shop" maxlength="60"></label></div>
+    <div class="two"><label>Data<input type="date" name="date" required max="${L.today()}" ${val(pre.date || L.today())}></label>
+    <label>Costo in euro<input type="number" inputmode="decimal" step="0.01" min="0" max="1000000" name="cost" ${val(pre.cost)}></label></div>
+    <div class="two"><label>Chilometri<input type="number" inputmode="numeric" min="0" max="2000000" name="km" ${val(pre.km)}></label>
+    <label>Officina o ente<input name="shop" maxlength="60" ${val(pre.shop)}></label></div>
     <label id="next">Prossima scadenza<small>Controllala. Lasciala vuota se stai registrando un intervento vecchio.</small><input type="date" name="next"></label>
     <label id="tyres">Gomme montate adesso<select name="tyres">${opt({ '': 'Non cambiare', invernali: 'Invernali', estive: 'Estive', '4stagioni': 'Quattro stagioni' }, car.tyres === 'estive' ? 'invernali' : car.tyres === 'invernali' ? 'estive' : '')}</select></label>
-    <label>Foto della fattura<input type="file" name="photo" accept="image/*"></label>
-    <label>Note<textarea name="notes" rows="2" maxlength="500"></textarea></label>`, {
+    ${pre.photo ? '<p class="mute">Allego il documento del controllo.</p>' : '<label>Foto della fattura<input type="file" name="photo" accept="image/*"></label>'}
+    <label>Note<textarea name="notes" rows="2" maxlength="500">${esc(pre.notes)}</textarea></label>`, {
     done: 'Intervento salvato',
     async run(d) {
       const file = d.get('photo');
       const rec = { id: crypto.randomUUID(), carId: car.id, type: d.get('type'), date: d.get('date'), cost: n(d.get('cost')), km: n(d.get('km')), shop: d.get('shop').trim(), notes: d.get('notes').trim() };
+      if (pre.photo) rec.photo = pre.photo;
       if (file?.size) rec.photo = await shrink(file);
       const upd = L.applyRecord(car, rec, d.get('next'), d.get('tyres'));
       await db.write(s => { s.save('records', rec); s.save('cars', upd); });
@@ -211,6 +215,62 @@ function recordForm(car, type = 'tagliando') {
     f.next.value = f.date.value ? L.proposedNext(t, car, f.date.value) : '';
   };
   f.type.onchange = f.date.onchange = sync; sync();
+}
+
+// --- Preventivi e fatture ---
+function quoteForm(rec) {
+  const car = current(), ai = cloud.user && S.premium;
+  const f = modal(Q.formHtml(rec?.quote || { km: L.estimatedKm(car, L.today()) }, L.today(), !rec, ai
+    ? '<button type="button" data-act="readquote">Leggi le voci dalla foto</button><p class="mute">La foto viene inviata al nostro server e ad Anthropic, che fornisce l\'AI. Se vuoi, copri nome e codice fiscale.</p>'
+    : `<p class="mute">${cloud.on ? 'La lettura automatica richiede un account e Premium. ' : ''}Allega la foto e scrivi qui sotto le voci.</p>`), {
+    label: 'Controlla',
+    async run() {
+      const quote = clean(Q.readForm(f));
+      if (!quote.lines.length) throw new Error('Scrivi almeno una voce.');
+      const out = { ...(rec || { id: crypto.randomUUID(), carId: car.id, type: 'altro', seen: { serviceDate: car.serviceDate, serviceKm: car.serviceKm, parts: car.parts } }), date: quote.date, quote };
+      const files = [...(f.files?.files || [])];
+      if (files.length) out.photo = await join(await pages(files));
+      await db.write(s => s.save('records', out));
+      S.quote = out.id; S.tab = 'preventivi'; scrollTo(0, 0);
+    } });
+  f.querySelector('#lines').addEventListener('input', e => {
+    if (e.target.name === 'job' || e.target.name === 'text') { e.target.closest('.line').dataset.note = ''; f.dataset.touched = '1'; }
+  });
+}
+// Foto ridimensionate, oppure un solo PDF.
+async function pages(files) {
+  const pdf = files.find(x => x.type === 'application/pdf');
+  if (pdf) {
+    if (files.length > 1) throw new Error('Scegli un solo PDF, oppure solo foto.');
+    if (pdf.size > 5e6) throw new Error('Il PDF supera i 5 MB. Prova con una foto.');
+    return [new Blob([pdf], { type: 'application/pdf' })];
+  }
+  if (files.length > 4) throw new Error('Puoi scegliere al massimo 4 foto.');
+  return Promise.all(files.map(shrink));
+}
+// Piu' pagine diventano un'unica immagine lunga da archiviare.
+async function join(list) {
+  if (list.length === 1) return list[0];
+  const b = await Promise.all(list.map(x => createImageBitmap(x))), w = Math.min(1400, Math.max(...b.map(x => x.width)));
+  const c = document.createElement('canvas'), hs = b.map(x => Math.round(x.height * w / x.width)); c.width = w; c.height = hs.reduce((t, h) => t + h, 0);
+  let y = 0; b.forEach((x, i) => { c.getContext('2d').drawImage(x, 0, y, w, hs[i]); y += hs[i]; x.close(); });
+  return new Promise((ok, ko) => c.toBlob(x => x ? ok(x) : ko(new Error('Foto non salvata, riprova.')), 'image/jpeg', .8));
+}
+async function readQuote(b) {
+  const f = b.closest('form'), e = f.querySelector('.err'), save = f.querySelector('[type=submit]'), files = [...f.files.files];
+  if (!files.length) { e.textContent = 'Prima scegli una foto o un PDF.'; return; }
+  const label = b.textContent; b.disabled = save.disabled = true; b.textContent = 'Lettura in corso, può servire un minuto'; e.textContent = '';
+  try {
+    const list = await pages(files);
+    const q = clean(await C.readDocument(await Promise.all(list.map(async x => ({ type: x.type, data: (await toDataUrl(x)).split(',')[1] })))));
+    if (!f.isConnected) return;
+    const t = document.createElement('div'); t.innerHTML = Q.formHtml({ ...q, km: q.km ?? f.km.value }, L.today(), false, '');
+    f.querySelector('#lines').innerHTML = t.querySelector('#lines').innerHTML; delete f.dataset.touched;
+    for (const k of ['doc', 'date', 'shop', 'km', 'grand', 'vat', 'vatIncluded']) f[k].value = t.querySelector(`[name=${k}]`).value;
+    toast(`${q.lines.length} voci lette: controllale prima di continuare`);
+    f.querySelector('#lines').scrollIntoView({ block: 'start' });
+  } catch (x) { e.textContent = x.message; }
+  finally { b.disabled = save.disabled = false; b.textContent = label; }
 }
 
 async function shrink(file) {
@@ -232,8 +292,8 @@ function download(blob, name) {
 }
 const toDataUrl = b => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ko(r.error); r.readAsDataURL(b); });
 function fromDataUrl(u) {
-  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(u);
-  return m ? new Blob([Uint8Array.from(atob(m[1]), c => c.charCodeAt(0))], { type: 'image/jpeg' }) : undefined;
+  const m = /^data:(image\/jpeg|application\/pdf);base64,([A-Za-z0-9+/=]+)$/.exec(u);
+  return m ? new Blob([Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))], { type: m[1] }) : undefined;
 }
 
 function restore() {
@@ -246,14 +306,14 @@ function restore() {
         && b.cars.every(c => c?.id && c.name && ['insurance', 'tax', 'revision', 'serviceDate', 'registered'].every(k => okDate(c[k])) && Object.values(c.parts || {}).every(w => w?.date && okDate(w.date) && w.months > 0) && (c.readings || []).every(r => r.date && okDate(r.date) && Number.isFinite(r.km)))
         && b.records.every(r => r?.id && r.carId && r.date && okDate(r.date));
       if (!good) throw new Error('Questo file non è un backup dell\'app.');
-      const recs = b.records.map(r => ({ ...r, photo: r.photo ? fromDataUrl(r.photo) : undefined }));
+      const recs = b.records.map(r => ({ ...r, ...(r.quote ? { quote: clean(r.quote) } : {}), photo: r.photo ? fromDataUrl(r.photo) : undefined }));
       await db.write(s => { b.cars.forEach(c => s.save('cars', c)); recs.forEach(({ photoSent, ...r }) => s.save('records', r)); });
     },
   });
 }
 
 function exportHistory(car) {
-  const rs = recordsOf(car.id).reverse(), read = L.lastReading(car);
+  const rs = jobsOf(car.id).reverse(), read = L.lastReading(car);
   $('#print').innerHTML = `<h1>Storico manutenzione: ${esc(car.make ? `${car.make} ${car.model}` : car.name)}${car.year ? ` (${esc(car.year)})` : ''}</h1>
     <p>Targa ${esc(car.plate || 'non indicata')}${car.registered ? `. Immatricolata il ${day(car.registered)}` : ''}${read ? `. ${num(read.km)} km al ${day(read.date)}` : ''}.</p>
     <table><thead><tr><th>Data</th><th>Km</th><th>Intervento</th><th>Officina</th><th>Costo</th><th>Fattura</th></tr></thead><tbody>
@@ -264,10 +324,25 @@ function exportHistory(car) {
 
 const actions = {
   close: () => dlg.close(),
-  pick: b => { S.car = b.dataset.id; render(); },
+  pick: b => { S.car = b.dataset.id; S.quote = null; render(); },
   car: b => carForm(S.cars.find(c => c.id === b.dataset.id)),
   newcar: () => S.premium ? carForm() : premiumBox('La versione gratis gestisce una sola auto. Con Premium aggiungi tutte quelle di famiglia.'),
   record: b => recordForm(current(), b.dataset.type),
+  quote: b => quoteForm(S.records.find(r => r.id === b.dataset.id)),
+  readquote: readQuote,
+  addline: b => { const f = b.closest('form'); Q.addLine(f.querySelector('#lines')); f.querySelector('.line:last-child input').focus(); },
+  delline: b => { b.closest('form').dataset.touched = '1'; b.closest('.line').remove(); },
+  openquote: b => { S.quote = b.dataset.id; render(); scrollTo(0, 0); },
+  closequote: () => { S.quote = null; render(); scrollTo(0, 0); },
+  copyq: async b => {
+    const r = S.records.find(x => x.id === b.dataset.id), a = Q.report(r, current(), recordsOf(current().id), L.today());
+    await navigator.clipboard.writeText(a.questions.map((q, i) => `${i + 1}. ${q}`).join('\n')); toast('Domande copiate');
+  },
+  quotepaid: b => {
+    const r = S.records.find(x => x.id === b.dataset.id), a = Q.report(r, current(), recordsOf(current().id), L.today()), jobs = [...new Set(a.lines.map(l => l.job))];
+    const type = ['tagliando', 'distribuzione', 'freni', 'batteria', 'pneumatici', 'revisione', 'gomme'].find(t => jobs.includes({ freni: 'pastiglie', gomme: 'cambio_gomme' }[t] || t)) || 'riparazione';
+    recordForm(current(), type, { cost: a.total ?? a.recomputed, km: a.km, shop: a.shop, date: a.date, photo: r.photo, notes: jobs.map(j => JOBS[j][0]).join(', ').slice(0, 500) });
+  },
   km: () => modal(`<h2>Aggiorna i chilometri</h2><label>Km sul cruscotto oggi<input type="number" inputmode="numeric" name="km" min="0" max="2000000" required></label>`, {
     done: 'Chilometri aggiornati',
     run: d => {
@@ -283,9 +358,10 @@ const actions = {
   },
   photo: b => {
     const r = S.records.find(x => x.id === b.dataset.id);
+    if (r.photo.type === 'application/pdf') return download(r.photo, `documento-${r.date}.pdf`);
     dlg.innerHTML = `<img class="full" src="${photoUrl(r.photo)}" alt="Fattura del ${day(r.date)}"><div class="row"><button data-act="close">Chiudi</button></div>`; dlg.showModal();
   },
-  delrec: b => confirmBox('Eliminare l\'intervento?', 'Si cancella anche la foto. Le scadenze non cambiano: correggile da Auto, se serve.', 'Elimina', () => db.write(s => s.remove('records', b.dataset.id)), 'Intervento eliminato'),
+  delrec: b => confirmBox('Eliminare?', 'Si cancella anche la foto. Le scadenze non cambiano: correggile da Auto, se serve.', 'Elimina', () => db.write(s => s.remove('records', b.dataset.id)), 'Eliminato'),
   delcar: () => { const c = current(); confirmBox(`Eliminare ${esc(c.name)}?`, 'Si cancellano anche tutti i suoi interventi e le foto. Non si può annullare.', 'Elimina', () => db.write(s => { s.remove('cars', c.id); recordsOf(c.id).forEach(r => s.remove('records', r.id)); }), 'Auto eliminata'); },
   backup: async () => {
     const records = await Promise.all(S.records.map(async r => ({ ...r, photo: r.photo ? await toDataUrl(r.photo) : undefined })));
@@ -310,7 +386,7 @@ const actions = {
 };
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-tab]');
-  if (t) { S.tab = t.dataset.tab; render(); scrollTo(0, 0); return; }
+  if (t) { S.tab = t.dataset.tab; S.quote = null; render(); scrollTo(0, 0); return; }
   const b = e.target.closest('[data-act]');
   if (b) try { await actions[b.dataset.act](b); } catch (x) { console.error(x); toast('Qualcosa è andato storto. Riprova.'); }
 });

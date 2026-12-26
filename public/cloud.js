@@ -55,7 +55,7 @@ const api = uid => ({
       if (page.length < 500) return out;
     }
   },
-  putPhoto: async (id, blob) => ok(await sb.storage.from('fatture').upload(`${uid}/${id}.jpg`, blob, { upsert: true, contentType: 'image/jpeg' })),
+  putPhoto: async (id, blob) => ok(await sb.storage.from('fatture').upload(`${uid}/${id}.jpg`, blob, { upsert: true, contentType: blob.type })),
   getPhoto: async id => ok(await sb.storage.from('fatture').download(`${uid}/${id}.jpg`)),
   removePhotos: async ids => ok(await sb.storage.from('fatture').remove(ids.map(id => `${uid}/${id}.jpg`))),
 });
@@ -107,6 +107,14 @@ export async function deleteAccount() {
   await sb.auth.signOut({ scope: 'local' });
   cloud.user = null; cloud.last = null;
   await db.detach();
+}
+
+// Lettura automatica di preventivi e fatture (funzione "leggi").
+export async function readDocument(files) {
+  const { data, error } = await sb.functions.invoke('leggi', { body: { files } });
+  if (!error) return data;
+  const why = await error.context?.json?.().catch(() => null);
+  throw new Error(why?.error || 'Lettura non riuscita. Controlla la connessione, oppure scrivi le voci a mano.');
 }
 
 // --- Avvisi push ---

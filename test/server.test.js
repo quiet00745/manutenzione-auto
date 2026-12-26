@@ -18,7 +18,8 @@ await pg.exec(`create role anon; create role authenticated; create role service_
   create table storage.objects(bucket_id text, name text); alter table storage.objects enable row level security; grant all on storage.objects to authenticated;
   create function storage.foldername(name text) returns text[] language sql immutable as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
   insert into auth.users values ('${A}'), ('${B}');`);
-await pg.exec(fs.readFileSync(new URL('../supabase/migrations/20261226120000_iniziale.sql', import.meta.url), 'utf8'));
+const dir = new URL('../supabase/migrations/', import.meta.url);
+for (const f of fs.readdirSync(dir).sort()) await pg.exec(fs.readFileSync(new URL(f, dir), 'utf8'));
 const as = (uid, q, p, role = 'authenticated') => pg.transaction(async t => {
   await t.query(`select set_config('app.uid', $1, true)`, [uid || '']); await t.exec(`set local role ${role}`);
   return (await t.query(q, p)).rows;
@@ -69,6 +70,13 @@ test('nessuno vede o modifica i dati altrui', async () => {
   await assert.rejects(as(A, `insert into push_subs(endpoint,p256dh,auth) values('https://169.254.169.254/x','a','b')`), /check/);
   await as(A, `insert into push_subs(endpoint,p256dh,auth) values('https://fcm.googleapis.com/fcm/send/x','a','b')`);
 });
+test('letture AI: 5 al giorno, solo dal server', async () => {
+  await assert.rejects(as(A, 'select take_reading($1)', [A]), /permission denied/);
+  const got = []; for (let i = 0; i < 6; i++) got.push((await as(null, 'select take_reading($1) r', [A], 'service_role'))[0].r);
+  assert.ok(got.slice(0, 5).every(Boolean)); assert.equal(got[5], null);
+  await pg.query("update readings set at = now() - interval '2 days'");
+  assert.ok((await as(null, 'select take_reading($1) r', [A], 'service_role'))[0].r);
+});
 test('eliminare l\'account cancella solo i propri dati', async () => {
   await as(B, `insert into items(id,kind,updated) values(gen_random_uuid(),'cars',1)`);
   await assert.rejects(as(null, 'select delete_account()', [], 'anon'), /permission denied/);
@@ -94,5 +102,5 @@ test('la stima sui km che si sposta non ripete l\'avviso', () => {
 });
 test('la copia dei calcoli usata dal server e\' aggiornata', () => {
   const r = p => fs.readFileSync(new URL(p, import.meta.url), 'utf8').replaceAll('\r', '');
-  assert.equal(r('../public/logic.js'), r('../supabase/functions/_shared/logic.js'));
+  for (const f of ['logic.js', 'preventivo.js']) assert.equal(r('../public/' + f), r('../supabase/functions/_shared/' + f));
 });
